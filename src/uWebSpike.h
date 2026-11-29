@@ -10,6 +10,9 @@
 #include "uMultask.h"
 #include "uMemoryUtils.h"
 #include <vector>
+#if defined(ESP32)
+#include <esp_netif.h>	// esp_netif_init(); no longer included by the Arduino core 3.x
+#endif
 
 #if SDDS_WEBSPIKE_SYNC
 /**
