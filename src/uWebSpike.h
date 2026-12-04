@@ -84,47 +84,52 @@ class TwebsocketPlainComm : public TplainCommHandler{
 		using TplainCommHandler::TplainCommHandler;
 };
 
+/**
+ * @brief One slot for a connected websocket client.
+ *
+ * The client is referenced by its id, never by pointer: AsyncWebSocket deletes
+ * its client objects on its own (async task on ESP32), so a stored pointer can
+ * dangle. All accesses go through the server, which looks the id up under its lock.
+ */
 class TwebSocketClientContext : public TstringStream{
   private:
-    AsyncWebSocketClient* Fclient;
+    AsyncWebSocket* Fserver;
+    uint32_t FclientId = 0;         // 0 = slot unused (AsyncWebSocket ids start at 1)
+    uint32_t FlastActivity = 0;     // millis() of the last event from this client
     TwebsocketPlainComm FcommHandler;
   public:
-    TwebSocketClientContext(TmenuHandle* _ds, TstringStreamBuffer& _buffer, 
-      AsyncWebSocketClient* _client) 
+    TwebSocketClientContext(TmenuHandle* _ds, TstringStreamBuffer& _buffer,
+      AsyncWebSocket* _server)
       : TstringStream(&_buffer)
-      , Fclient(_client)
+      , Fserver(_server)
       , FcommHandler(_ds,this)
     {
-    } 
-
-    bool isClient(AsyncWebSocketClient* _client) { return _client == Fclient; }
-    bool hasSameIp(AsyncWebSocketClient* _client) { 
-      if (!Fclient){
-        //Serial.println("TwebSocketClientContext.hasSameIp: Fclient=nil");
-        return false;
-      }
-      return _client->remoteIP() == Fclient->remoteIP(); 
     }
-    bool inUse() { return Fclient != nullptr; }
-    
+
+    uint32_t clientId() { return FclientId; }
+    bool isClient(uint32_t _id) { return inUse() && _id == FclientId; }
+    bool inUse() { return FclientId != 0; }
+
+    void touch() { FlastActivity = millis(); }
+    uint32_t idleTime() { return millis() - FlastActivity; }
+
     void doOnDisconnect(){
-      FcommHandler.shutdown();      //tell plainCommHanlder to shut the fuck up
-      Fclient = nullptr;
+      FcommHandler.shutdown();      // stop the plain comm handler from sending
+      FclientId = 0;
     }
 
 	bool connected(){
-		if (!Fclient) return false;
-		return Fclient->status() == WS_CONNECTED;
+		return inUse() && Fserver->client(FclientId) != nullptr;
 	}
 
     void sendMessage(const char* _msg){
-		if (Fclient) Fclient->text(_msg);
+		if (inUse()) Fserver->text(FclientId, _msg);
     }
 
-    void doOnConnect(AsyncWebSocketClient* _client){
-      //Serial.println("TwebSocketClientContext.doConnect");
-      Fclient = _client;
-			FcommHandler.signal();
+    void doOnConnect(uint32_t _clientId){
+      FclientId = _clientId;
+      touch();
+      FcommHandler.signal();
     }
 
     void handleMessage(const char* _msg, size_t _len){
@@ -170,52 +175,66 @@ class TwebSocket : public AsyncWebSocket{
     }
 
   private:
-    TpWebSocketClientContext findClientCtx(AsyncWebSocketClient* _client){
-      for (auto i=0; i<MAX_CLIENTS; i++){ 
+    /* The server sends a websocket ping to a client that has been silent for this
+     * long. A live browser answers it (even in a background tab); for a dead
+     * connection (phone asleep, out of WiFi range) the unacknowledged ping makes
+     * the TCP stack give up and the library reports a disconnect.
+     */
+    static const uint16_t KEEPALIVE_S = 10;
+    /* A slot whose client has been silent for longer than this may be taken over
+     * by a new client when all slots are in use. The browser sends "0" every
+     * second and answers the keepalive pings, so a live client is never that quiet.
+     */
+    static const uint32_t STALE_MS = 30000;
+
+    TpWebSocketClientContext findClientCtx(uint32_t _clientId){
+      for (auto i=0; i<MAX_CLIENTS; i++){
         TwebSocketClientContext* ctx = FclientContexts[i];
-        if (!ctx) continue; 
-        if (ctx->isClient(_client)){
+        if (!ctx) continue;
+        if (ctx->isClient(_clientId)){
           return ctx;
         }
       }
       return nullptr;
     }
 
+	// free all slots whose client is no longer known to the server
 	void closeIdleClients(){
-		for (auto i=0; i<MAX_CLIENTS; i++){ 
+		for (auto i=0; i<MAX_CLIENTS; i++){
 			TwebSocketClientContext* ctx = FclientContexts[i];
-			if (!ctx) continue; 
+			if (!ctx || !ctx->inUse()) continue;
 			if (ctx->connected()) continue;
 			ctx->doOnDisconnect();
 		}
 	}
 
-    TpWebSocketClientContext findClientCtxByIp(AsyncWebSocketClient* _client){      
-      for (auto i=0; i<MAX_CLIENTS; i++){ 
-        TwebSocketClientContext* ctx = FclientContexts[i];
-        if (!ctx) continue; 
-        if (ctx->hasSameIp(_client)){
-          return ctx;
-        }
-      }
-      return nullptr;
-    }
+	// the slot in use whose client has been silent the longest, if it is stale
+	TpWebSocketClientContext findStaleClientCtx(){
+		TpWebSocketClientContext res = nullptr;
+		for (auto i=0; i<MAX_CLIENTS; i++){
+			TwebSocketClientContext* ctx = FclientContexts[i];
+			if (!ctx || !ctx->inUse()) continue;
+			if (ctx->idleTime() <= STALE_MS) continue;
+			if (!res || ctx->idleTime() > res->idleTime()) res = ctx;
+		}
+		return res;
+	}
 
-    TpWebSocketClientContext rejectClient(AsyncWebSocketClient* _client, const char* _error){
+    TpWebSocketClientContext rejectClient(uint32_t _clientId, const char* _error){
       //Serial.println(_error);
-      _client->text(_error);
-      _client->close();
+      text(_clientId, _error);
+      close(_clientId);
       return nullptr;
     }
 
-    TpWebSocketClientContext allocateClientContext(AsyncWebSocketClient* _client){
-      for (auto i=0; i<MAX_CLIENTS; i++){ 
+    TpWebSocketClientContext allocateClientContext(uint32_t _clientId){
+      for (auto i=0; i<MAX_CLIENTS; i++){
         TwebSocketClientContext* ctx = FclientContexts[i];
-        
+
         //slot in context array available?
         if (!ctx) {
-          ctx = new TwebSocketClientContext(Fds,Fbuffer,_client);
-          if (ctx == nullptr) return rejectClient(_client,"E 0 100 no memory");
+          ctx = new TwebSocketClientContext(Fds,Fbuffer,this);
+          if (ctx == nullptr) return rejectClient(_clientId,"E 0 100 no memory");
           FclientContexts[i]=ctx;
           return ctx;
         };
@@ -224,33 +243,31 @@ class TwebSocket : public AsyncWebSocket{
         if (!ctx->inUse()) return ctx;
       }
 
-      return rejectClient(_client,"E 0 100 maximum number of clients exeeded");
+      //all slots in use: take over the one of a client that went silent
+      auto ctx = findStaleClientCtx();
+      if (ctx){
+        close(ctx->clientId());
+        ctx->doOnDisconnect();
+        return ctx;
+      }
+
+      return rejectClient(_clientId,"E 0 100 maximum number of clients exeeded");
     }
 
-	void doOnClientConnect(AsyncWebSocketClient* _client){		
-		//Serial.printf("TwebSocket.onEvent client #%u connected from %s\n", _client->id(), _client->remoteIP().toString().c_str());
+	void doOnClientConnect(uint32_t _clientId){
+		//Serial.printf("TwebSocket.onEvent client #%u connected\n", _clientId);
 
 		closeIdleClients();
 
-		if (findClientCtx(_client)){
-			//check the ip!?
-			//Serial.println("client alredy exists....");
-			return;
-		}
+		if (findClientCtx(_clientId)) return;
 
-		//allow to connect the same ip multiple times???
-		if (findClientCtxByIp(_client)){
-			//Serial.println("client with this ip alredy connected....");
-			return;
-		}
-
-		auto ctx = allocateClientContext(_client);
-		if (ctx) ctx->doOnConnect(_client);
+		auto ctx = allocateClientContext(_clientId);
+		if (ctx) ctx->doOnConnect(_clientId);
 	}
 
-    void doOnClientDisconnect(AsyncWebSocketClient* _client){
-		//Serial.printf("TwebSocket.onEvent client #%u disconnected\n", _client->id());
-		TpWebSocketClientContext ctx = findClientCtx(_client);
+    void doOnClientDisconnect(uint32_t _clientId){
+		//Serial.printf("TwebSocket.onEvent client #%u disconnected\n", _clientId);
+		TpWebSocketClientContext ctx = findClientCtx(_clientId);
 		if (ctx) ctx->doOnDisconnect();
 		closeIdleClients();
     }
@@ -266,18 +283,22 @@ class TwebSocket : public AsyncWebSocket{
 		//fix this somewhen!!! msg[len] ist out of bounds!!!
 		msg[len] = 0;
 #endif
-        auto ctx = findClientCtx(client);
+        auto ctx = findClientCtx(client->id());
         if (ctx) ctx->handleMessage(msg,len);
       }
     }
 
 	void onEvent(AsyncWebSocketClient *client, AwsEventType type, void *arg, uint8_t *data, size_t len) {
+        if (type != WS_EVT_CONNECT && type != WS_EVT_DISCONNECT){
+          auto ctx = findClientCtx(client->id());
+          if (ctx) ctx->touch();
+        }
         switch (type) {
           case WS_EVT_CONNECT:
-            doOnClientConnect(client);
+            doOnClientConnect(client->id());
             break;
           case WS_EVT_DISCONNECT:
-            doOnClientDisconnect(client);
+            doOnClientDisconnect(client->id());
             break;
           case WS_EVT_DATA:
             handleWebSocketMessage(client, arg, data, len);
@@ -300,6 +321,13 @@ class TwebSocket : public AsyncWebSocket{
 		//Serial.println(pcTaskGetName( nullptr ));
 		while(FmessageQ.hasData()){
 			auto d = FmessageQ.read();
+			/* AsyncWebSocket raises WS_EVT_DISCONNECT from the client's destructor,
+			 * after removing it from its list: client(id) cannot find it any more.
+			 */
+			if (d.type == WS_EVT_DISCONNECT){
+				doOnClientDisconnect(d.clientId);
+				continue;
+			}
 			auto c = client(d.clientId);
 			if (c){
 				onEvent(c,d.type,d.arg(),d.data(),d.len());
@@ -311,6 +339,8 @@ class TwebSocket : public AsyncWebSocket{
   public:
     void _onEvent(AsyncWebSocketClient *client, AwsEventType type, void *arg, uint8_t *data, size_t len) {
         if (!client) return;
+        // set here, where the client is guaranteed to exist (not later in the queue)
+        if (type == WS_EVT_CONNECT) client->keepAlivePeriod(KEEPALIVE_S);
 
 #if SDDS_WEBSPIKE_SYNC
 		//Serial.print(" in WebSocket.onEvent taskName= ");
