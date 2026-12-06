@@ -8,6 +8,11 @@
 #include "uParamSave.h"
 #include "uWifiManager.h"
 
+// some boards (e.g. esp32dev) define no built-in LED: use GPIO 2 or change it to your LED pin
+#ifndef LED_BUILTIN
+#define LED_BUILTIN 2
+#endif
+
 sdds_enum(OFF,ON) TonOffState;
 
 class Tled : public TmenuHandle{
