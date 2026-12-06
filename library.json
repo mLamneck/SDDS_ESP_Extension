@@ -17,7 +17,7 @@
     "frameworks": "arduino",
     "platforms": ["espressif8266", "espressif32"],
     "dependencies":[
-      { "name":"ESP Async WebServer", "owner": "me-no-dev", "platforms": [ "espressif32", "espressif8266" ], "version" : "https://github.com/me-no-dev/ESPAsyncWebServer.git"},
+      { "name":"ESPAsyncWebServer", "owner": "ESP32Async", "platforms": [ "espressif32", "espressif8266" ], "version": "^3.12.1"},
       { "name":"SDDS", "version": "https://github.com/mLamneck/SDDS.git#v0.3.0"}
     ]
 }

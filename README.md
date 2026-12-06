@@ -4,7 +4,7 @@ This is an extension of the [SDDS core library](https://github.com/mLamneck/SDDS
 * WebSpike - web-based graphical user interface
 * WifiManager
 
-The WebSpike is using the **ESPAsyncWebServer** library from [me-no-dev](https://github.com/me-no-dev) to make use of a web server and websockets. We want to thank him for his work here.
+The WebSpike is using the **ESPAsyncWebServer** library maintained by [ESP32Async](https://github.com/ESP32Async), originally written by [me-no-dev](https://github.com/me-no-dev), to make use of a web server and websockets. We want to thank them for their work here.
 
 ## Table of Contents
 - [Installation](#installation)
@@ -29,8 +29,8 @@ The WebSpike is using the **ESPAsyncWebServer** library from [me-no-dev](https:/
 ### Arduino IDE
 This library uses the following libraries, which have to be installed first when using Arduino IDE:
 
- 1. [SDDS Core Library](https://github.com/mLamneck/SDDS)
- 2. [ESPAsyncWebServer](https://github.com/me-no-dev/ESPAsyncWebServer)
+ 1. [SDDS Core Library](https://github.com/mLamneck/SDDS), version 0.3.0
+ 2. [ESPAsyncWebServer](https://github.com/ESP32Async/ESPAsyncWebServer) 3.12.1 or newer, with [AsyncTCP](https://github.com/ESP32Async/AsyncTCP) (ESP32) or [ESPAsyncTCP](https://github.com/ESP32Async/ESPAsyncTCP) (ESP8266)
  3. Clone this repository into your library folder, and you are ready to go.
 
 ### PlatformIO
