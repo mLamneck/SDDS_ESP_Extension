@@ -13,11 +13,11 @@
       "type": "git",
       "url": "https://github.com/mLamneck/SDDS_ESP_Extension"
     },
-	"version": "0.1.0",
+	"version": "0.2.0",
     "frameworks": "arduino",
     "platforms": ["espressif8266", "espressif32"],
     "dependencies":[
       { "name":"ESP Async WebServer", "owner": "me-no-dev", "platforms": [ "espressif32", "espressif8266" ], "version" : "https://github.com/me-no-dev/ESPAsyncWebServer.git"},
-      { "name":"SDDS", "version": "https://github.com/mLamneck/SDDS"}
+      { "name":"SDDS", "version": "https://github.com/mLamneck/SDDS.git#v0.3.0"}
     ]
 }
