@@ -29,7 +29,7 @@ The WebSpike is using the **ESPAsyncWebServer** library maintained by [ESP32Asyn
 ### Arduino IDE
 This library uses the following libraries, which have to be installed first when using Arduino IDE:
 
- 1. [SDDS Core Library](https://github.com/mLamneck/SDDS), version 0.3.0
+ 1. [SDDS Core Library](https://github.com/mLamneck/SDDS), version 0.3.1
  2. [ESPAsyncWebServer](https://github.com/ESP32Async/ESPAsyncWebServer) 3.12.1 or newer, with [AsyncTCP](https://github.com/ESP32Async/AsyncTCP) (ESP32) or [ESPAsyncTCP](https://github.com/ESP32Async/ESPAsyncTCP) (ESP8266)
  3. Clone this repository into your library folder, and you are ready to go.
 
