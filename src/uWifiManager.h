@@ -32,6 +32,7 @@ class TwifiManager : public TmenuHandle{
 		sdds_var(Tstring,ssid,sdds::opt::saveval)
 		sdds_var(Tstring,password,sdds::opt::saveval)
 		sdds_var(Tstring,hostname,sdds::opt::saveval)
+		sdds_var(Tint16,rssi,sdds::opt::readonly)
 
     protected:
         void createAP(const char* _ssid, const char* _pw){
@@ -96,6 +97,7 @@ class TwifiManager : public TmenuHandle{
                         checkCnt = checkCnt+1;
                         if (connected()){
                             ip = WiFi.localIP().toString();
+                            rssi = WiFi.RSSI();
                             status = TwifiStatus::e::connected;
                         }
                         else if (checkCnt >= 10){
@@ -107,8 +109,10 @@ class TwifiManager : public TmenuHandle{
                         break;
 
                     case TwifiStatus::e::connected:
-                        if (connected()) timer.start(60000);
-                        else {
+                        if (connected()) {
+                            timer.start(60000);
+                            rssi = WiFi.RSSI();
+                        } else {
                             status = TwifiStatus::e::connect;
                             timer.start(100);
                         }
